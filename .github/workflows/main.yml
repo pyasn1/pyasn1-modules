@@ -28,7 +28,7 @@ env:
 jobs:
   tests:
     name: "Python ${{ matrix.python-version }}"
-    runs-on: ${{ matrix.os }}
+    runs-on: "ubuntu-22.04"
     strategy:
       fail-fast: false
       matrix:
@@ -37,12 +37,12 @@ jobs:
           - "3.9"
           - "3.10"
           - "3.11"
+          - "3.12"
+          - "3.13"
+          - "3.14"
           - "pypy-3.8"
           - "pypy-3.9"
-        os: ["ubuntu-22.04"]
-        include:
-          - { python-version: "3.12", os: "ubuntu-latest" }
-          - { python-version: "3.13", os: "ubuntu-latest" }
+          - "pypy-3.10"
     steps:
       - uses: "actions/checkout@v4"
         with:
