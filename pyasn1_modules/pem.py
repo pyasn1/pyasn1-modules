@@ -9,35 +9,66 @@ import base64
 stSpam, stHam, stDump = 0, 1, 2
 
 
+def _ensureText(data):
+    if isinstance(data, bytes):
+        return data.decode('iso-8859-1')
+    return data
+
+
 # The markers parameters is in form ('start1', 'stop1'), ('start2', 'stop2')...
 # Return is (marker-index, substrate)
 def readPemBlocksFromFile(fileObj, *markers):
-    startMarkers = dict(map(lambda x: (x[1], x[0]),
-                            enumerate(map(lambda y: y[0], markers))))
-    stopMarkers = dict(map(lambda x: (x[1], x[0]),
-                           enumerate(map(lambda y: y[1], markers))))
+    normalizedMarkers = [
+        (_ensureText(start).strip(), _ensureText(stop).strip())
+        for start, stop in markers
+    ]
+    startMarkers = {}
+    for index, (startMarker, _) in enumerate(normalizedMarkers):
+        startMarkers.setdefault(startMarker, index)
+
     idx = -1
-    substrate = ''
+    matchedIdx = -1
+    stopMarker = None
+    inHeader = False
+    substrate = b''
     certLines = []
     state = stSpam
     while True:
         certLine = fileObj.readline()
         if not certLine:
             break
-        certLine = certLine.strip()
+        rawLine = _ensureText(certLine)
+        certLine = rawLine.strip()
         if state == stSpam:
             if certLine in startMarkers:
                 certLines = []
-                idx = startMarkers[certLine]
+                matchedIdx = startMarkers[certLine]
+                stopMarker = normalizedMarkers[matchedIdx][1]
+                inHeader = False
                 state = stHam
                 continue
         if state == stHam:
-            if certLine in stopMarkers and stopMarkers[certLine] == idx:
+            if certLine == stopMarker:
                 state = stDump
-            else:
+            elif certLine in startMarkers:
+                certLines = []
+                matchedIdx = startMarkers[certLine]
+                stopMarker = normalizedMarkers[matchedIdx][1]
+                inHeader = False
+            elif not certLines:
+                if not certLine:
+                    inHeader = False
+                elif inHeader and rawLine[:1] in (' ', '\t'):
+                    continue
+                elif ':' in certLine:
+                    inHeader = True
+                else:
+                    certLines.append(certLine)
+            elif certLine:
                 certLines.append(certLine)
         if state == stDump:
-            substrate = ''.encode().join([base64.b64decode(x.encode()) for x in certLines])
+            substrate = base64.b64decode(''.join(certLines).encode('ascii'))
+            idx = matchedIdx
             break
     return idx, substrate
 
@@ -51,7 +82,9 @@ def readPemFromFile(fileObj,
 
 
 def readBase64fromText(text):
-    return base64.b64decode(text.encode())
+    if isinstance(text, bytes):
+        return base64.b64decode(text)
+    return base64.b64decode(text.encode('ascii'))
 
 
 def readBase64FromFile(fileObj):

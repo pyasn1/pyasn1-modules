@@ -4,8 +4,10 @@
 # Copyright (c) 2005-2020, Ilya Etingof <etingof@gmail.com>
 # License: http://snmplabs.com/pyasn1/license.html
 #
+import io
 import sys
 import unittest
+import textwrap
 
 from pyasn1_modules import pem
 
@@ -93,6 +95,78 @@ GGbx7DI=
         ]
 
         self.assertEqual(bytes(expected), binary)
+
+    def testReadPemFromFileNonMultipleOfFourLines(self):
+        expected = pem.readBase64fromText(self.pem_text)
+        raw_b64 = ''.join(self.pem_text.split())
+        wrapped_70 = '\n'.join(textwrap.wrap(raw_b64, 70))
+        pem_doc = (
+            '-----BEGIN CERTIFICATE-----\n'
+            + wrapped_70[:-1] + '\n=\n'
+            + '-----END CERTIFICATE-----\n'
+        )
+        self.assertEqual(expected, pem.readPemFromFile(io.StringIO(pem_doc)))
+
+    def testReadPemBlocksFromFileMarkersAndHeaders(self):
+        expected = pem.readBase64fromText(self.pem_text)
+        stream = io.StringIO(
+            'Preamble text\n'
+            '-----BEGIN RSA PRIVATE KEY-----\n'
+            'Proc-Type: 4,MIC-CLEAR\n'
+            'Comment: multi-line\n'
+            '  folded header\n'
+            '\n'
+            + self.pem_text
+            + '-----END PRIVATE KEY-----\n'
+            '-----BEGIN PRIVATE KEY-----\n'
+            + self.pem_text
+            + '-----END PRIVATE KEY-----\n'
+        )
+        markers = (
+            ('-----BEGIN RSA PRIVATE KEY-----', '-----END PRIVATE KEY-----'),
+            ('-----BEGIN PRIVATE KEY-----', '-----END PRIVATE KEY-----'),
+        )
+        idx1, sub1 = pem.readPemBlocksFromFile(stream, *markers)
+        idx2, sub2 = pem.readPemBlocksFromFile(stream, *markers)
+        idx3, sub3 = pem.readPemBlocksFromFile(stream, *markers)
+
+        self.assertEqual((0, expected), (idx1, sub1))
+        self.assertEqual((1, expected), (idx2, sub2))
+        self.assertEqual((-1, b''), (idx3, sub3))
+        self.assertIsInstance(sub3, bytes)
+
+    def testReadPemBlocksFromFileTruncatedAndUnclosed(self):
+        expected = pem.readBase64fromText(self.pem_text)
+        markers = (
+            ('-----BEGIN RSA PRIVATE KEY-----', '-----END RSA PRIVATE KEY-----'),
+            ('-----BEGIN PRIVATE KEY-----', '-----END PRIVATE KEY-----'),
+        )
+        truncated = io.StringIO('-----BEGIN PRIVATE KEY-----\n' + self.pem_text)
+        idx, sub = pem.readPemBlocksFromFile(truncated, *markers)
+        self.assertEqual((-1, b''), (idx, sub))
+        self.assertIsInstance(sub, bytes)
+
+        recovered = io.StringIO(
+            '-----BEGIN RSA PRIVATE KEY-----\n'
+            '-----BEGIN PRIVATE KEY-----\n'
+            + self.pem_text
+            + '-----END PRIVATE KEY-----\n'
+        )
+        self.assertEqual((1, expected), pem.readPemBlocksFromFile(recovered, *markers))
+
+    def testReadPemBinaryStreams(self):
+        expected = pem.readBase64fromText(self.pem_text)
+        pem_bytes = (
+            b'Subject: CN=M\xc3\xbcller\r\n'
+            b'-----BEGIN CERTIFICATE-----\r\n'
+            + self.pem_text.encode('ascii')
+            + b'-----END CERTIFICATE-----\r\n'
+        )
+        self.assertEqual(expected, pem.readPemFromFile(io.BytesIO(pem_bytes)))
+        self.assertEqual(
+            expected,
+            pem.readBase64FromFile(io.BytesIO(self.pem_text.encode('ascii')))
+        )
 
 
 suite = unittest.TestLoader().loadTestsFromModule(sys.modules[__name__])
