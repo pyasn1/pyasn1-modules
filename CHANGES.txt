@@ -1,3 +1,8 @@
+Revision 0.4.3, released XX-XX-2026
+---------------------------------------
+
+- Corrected RFC6211 for Errata 9144, which fixes the OID in this module
+
 Revision 0.4.2, released 27-03-2025
 ---------------------------------------
 
